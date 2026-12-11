@@ -1,9 +1,9 @@
-diff --git c/crates/sonora/src/main.rs i/crates/sonora/src/main.rs
-index b6a845f9..386262f0 100644
---- c/crates/sonora/src/main.rs
-+++ i/crates/sonora/src/main.rs
-@@ -48,6 +48,14 @@ const FIRST_SIZE: Size<Pixels> = size(px(920.), px(640.));
- const OPEN_COALESCE: Duration = Duration::from_millis(250);
+diff --git i/crates/sonora/src/main.rs w/crates/sonora/src/main.rs
+index 2e69dad..c3acbc8 100644
+--- i/crates/sonora/src/main.rs
++++ w/crates/sonora/src/main.rs
+@@ -61,6 +61,14 @@ const THUMBNAILS: [fn(&str, u32) -> Option<String>; 8] = [
+ ];
  
  fn main() -> ExitCode {
 +    if std::env::args().any(|arg| arg == "--arch-build-info") {
@@ -17,21 +17,20 @@ index b6a845f9..386262f0 100644
      memory::tune();
      if let Some(code) = webview::probed() {
          exit(code);
-diff --git c/crates/state/src/updates/mod.rs i/crates/state/src/updates/mod.rs
-index 1e47e54a..1dbce55d 100644
---- c/crates/state/src/updates/mod.rs
-+++ i/crates/state/src/updates/mod.rs
-@@ -3,7 +3,8 @@ mod install;
- mod staged;
+diff --git i/crates/state/src/updates/mod.rs w/crates/state/src/updates/mod.rs
+index f35c4dd..87ab4a4 100644
+--- i/crates/state/src/updates/mod.rs
++++ w/crates/state/src/updates/mod.rs
+@@ -4,6 +4,8 @@ mod staged;
  
  use std::io::Write as _;
--use std::path::PathBuf;
-+use std::path::{Path, PathBuf};
+ use std::mem::DropGuard;
++use std::path::Path;
 +use std::process::Command;
+ use std::sync::Arc;
+ use std::sync::atomic::{AtomicU32, Ordering};
  use std::time::Duration;
- 
- use anyhow::{Context as _, Result};
-@@ -108,12 +109,14 @@ pub fn updates_itself() -> bool {
+@@ -118,12 +120,14 @@ pub fn updates_itself() -> bool {
      Install::current().updates_itself()
  }
  
@@ -47,7 +46,7 @@ index 1e47e54a..1dbce55d 100644
      sums: Option<String>,
  }
  
-@@ -204,6 +207,9 @@ impl Updates {
+@@ -247,6 +251,9 @@ impl Updates {
      }
  
      pub fn installable(&self) -> bool {
@@ -57,7 +56,7 @@ index 1e47e54a..1dbce55d 100644
          self.offered().is_some_and(Release::installable)
      }
  
-@@ -220,6 +226,10 @@ impl Updates {
+@@ -386,6 +393,10 @@ impl Updates {
      /// place, then quits so the new build can start. A failure leaves the running build as it
      /// was and shows the failure instead of the offer.
      pub fn install(&mut self, cx: &mut Context<Self>) {
@@ -68,63 +67,39 @@ index 1e47e54a..1dbce55d 100644
          let Some(release) = self.offered().cloned() else {
              return;
          };
-@@ -281,6 +291,55 @@ impl Updates {
-         }
+@@ -419,6 +430,31 @@ impl Updates {
+         }));
      }
  
 +    /// Uses the same package updater as `sonora -U`, outside the UI thread.
 +    fn install_arch(&mut self, helper: &'static str, cx: &mut Context<Self>) {
-+        if self.offered().is_none() {
++        let Some(release) = self.offered().cloned() else {
 +            return;
-+        }
-+        self.state = UpdateState::Fetching;
++        };
++        self.report(Heard::Abandoned, cx);
++        self.state = UpdateState::Fetching(release);
 +        cx.notify();
 +        let io = self.io.clone();
 +        self.task = Some(cx.spawn(async move |this, cx| {
-+            let installed = join(io.spawn(async move {
-+                tokio::task::spawn_blocking(move || {
-+                    let result = Command::new(helper)
-+                        .args([
-+                            "install",
-+                            "--gui",
-+                            "--parent-pid",
-+                            &std::process::id().to_string(),
-+                        ])
-+                        .output()
-+                        .context("cannot start the native arch updater")?;
-+                    if !result.status.success() {
-+                        anyhow::bail!(
-+                            "native arch updater failed: {}",
-+                            String::from_utf8_lossy(&result.stderr)
-+                        );
-+                    }
-+                    Ok(())
-+                })
-+                .await
-+                .context("the native arch updater worker failed")?
++            let applied = join(io.spawn_blocking(move || {
++                let result = Command::new(helper)
++                    .args(["install", "--gui", "--parent-pid", &std::process::id().to_string()])
++                    .output()
++                    .context("cannot start the native arch updater")?;
++                if !result.status.success() {
++                    anyhow::bail!("native arch updater failed: {}", String::from_utf8_lossy(&result.stderr));
++                }
++                Ok(())
 +            }))
 +            .await;
-+            match installed {
-+                Ok(()) => {
-+                    cx.update(|cx| cx.quit());
-+                }
-+                Err(error) => {
-+                    log::warn!("updates: cannot install the native arch package: {error:#}");
-+                    this.update(cx, |this, cx| {
-+                        this.task = None;
-+                        this.state = UpdateState::Failed;
-+                        cx.notify();
-+                    })
-+                    .ok();
-+                }
-+            }
++            this.update(cx, |this, cx| this.finish(applied, cx)).ok();
 +        }));
 +    }
 +
-     /// Asks GitHub for the newest build on the chosen channel. `asked` marks a look the user
-     /// started by switching channels, which runs even with update checks turned off. A copy a
-     /// package manager installed follows its own build's channel, and a nightly one never looks.
-@@ -389,6 +448,25 @@ struct Asset {
+     /// Puts the update that is ready in place now instead of on the next start, then quits so
+     /// the new build can start.
+     pub fn restart(&mut self, cx: &mut Context<Self>) {
+@@ -597,6 +633,25 @@ struct Asset {
  
  /// The newest build on `channel`, or `None` when the running build should stay.
  async fn latest(http: &reqwest::Client, channel: Channel) -> Result<Option<Release>> {
@@ -150,10 +125,11 @@ index 1e47e54a..1dbce55d 100644
      let published: Published = http
          .get(channel.url())
          .header("User-Agent", AGENT)
-@@ -569,3 +647,12 @@ fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
+@@ -812,3 +867,13 @@ fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
          .unwrap_or(0);
      Some((parts.next()??, parts.next()??, parts.next()??, date))
  }
++
 +
 +/// Compile-time opt-in; ordinary upstream builds retain their own updater behavior.
 +const fn arch_helper() -> Option<&'static str> {

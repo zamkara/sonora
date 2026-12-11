@@ -18,7 +18,7 @@ index 2e69dad..c3acbc8 100644
      if let Some(code) = webview::probed() {
          exit(code);
 diff --git i/crates/state/src/updates/mod.rs w/crates/state/src/updates/mod.rs
-index f35c4dd..87ab4a4 100644
+index f35c4dd..cbdcc04 100644
 --- i/crates/state/src/updates/mod.rs
 +++ w/crates/state/src/updates/mod.rs
 @@ -4,6 +4,8 @@ mod staged;
@@ -67,7 +67,7 @@ index f35c4dd..87ab4a4 100644
          let Some(release) = self.offered().cloned() else {
              return;
          };
-@@ -419,6 +430,31 @@ impl Updates {
+@@ -419,6 +430,39 @@ impl Updates {
          }));
      }
  
@@ -83,11 +83,19 @@ index f35c4dd..87ab4a4 100644
 +        self.task = Some(cx.spawn(async move |this, cx| {
 +            let applied = join(io.spawn_blocking(move || {
 +                let result = Command::new(helper)
-+                    .args(["install", "--gui", "--parent-pid", &std::process::id().to_string()])
++                    .args([
++                        "install",
++                        "--gui",
++                        "--parent-pid",
++                        &std::process::id().to_string(),
++                    ])
 +                    .output()
 +                    .context("cannot start the native arch updater")?;
 +                if !result.status.success() {
-+                    anyhow::bail!("native arch updater failed: {}", String::from_utf8_lossy(&result.stderr));
++                    anyhow::bail!(
++                        "native arch updater failed: {}",
++                        String::from_utf8_lossy(&result.stderr)
++                    );
 +                }
 +                Ok(())
 +            }))
@@ -99,7 +107,7 @@ index f35c4dd..87ab4a4 100644
      /// Puts the update that is ready in place now instead of on the next start, then quits so
      /// the new build can start.
      pub fn restart(&mut self, cx: &mut Context<Self>) {
-@@ -597,6 +633,25 @@ struct Asset {
+@@ -597,6 +641,25 @@ struct Asset {
  
  /// The newest build on `channel`, or `None` when the running build should stay.
  async fn latest(http: &reqwest::Client, channel: Channel) -> Result<Option<Release>> {
@@ -125,11 +133,10 @@ index f35c4dd..87ab4a4 100644
      let published: Published = http
          .get(channel.url())
          .header("User-Agent", AGENT)
-@@ -812,3 +867,13 @@ fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
+@@ -812,3 +875,12 @@ fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
          .unwrap_or(0);
      Some((parts.next()??, parts.next()??, parts.next()??, date))
  }
-+
 +
 +/// Compile-time opt-in; ordinary upstream builds retain their own updater behavior.
 +const fn arch_helper() -> Option<&'static str> {

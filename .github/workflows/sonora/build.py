@@ -89,7 +89,9 @@ package() {{
   cp -r --preserve=mode,timestamps "$source/assets/linux/icons/." "$pkgdir/usr/share/icons/"
   install -Dm644 "$source/assets/linux/sonora.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/sonora.svg"
   install -Dm644 "$source/COPYING" "$pkgdir/usr/share/licenses/sonora/COPYING"
-  install -Dm644 "$source/THIRD-PARTY.md" "$pkgdir/usr/share/licenses/sonora/THIRD-PARTY.md"
+  local third_party="$source/docs/THIRD-PARTY.md"
+  [[ -f "$third_party" ]] || third_party="$source/THIRD-PARTY.md"
+  install -Dm644 "$third_party" "$pkgdir/usr/share/licenses/sonora/THIRD-PARTY.md"
   install -Dm644 "$source/assets/fonts/LICENSE.txt" "$pkgdir/usr/share/licenses/sonora/LICENSE.Inter"
   install -Dm644 "$source/assets/icons/LICENSE" "$pkgdir/usr/share/licenses/sonora/icons/LICENSE"
   local license_file pack
